@@ -270,6 +270,21 @@ def read_workbook(path, month, year, regular_days=None):
     return events, sorted(date_seen), issues, sorted(staff_seen)
 
 
+def _format_detail_lines(person_events, statuses):
+    """Mengelompokkan tanggal per status agar mudah dibaca baris demi baris."""
+    if not person_events:
+        return '-'
+    by_status = defaultdict(list)
+    for e in sorted(person_events, key=lambda x: (x['tanggal'], x['status'])):
+        by_status[e['status']].append(e['tanggal'].strftime('%d-%m-%Y'))
+
+    ordered_keys = [s for s in statuses if s in by_status] + [
+        s for s in sorted(by_status.keys()) if s not in statuses
+    ]
+    lines = [f"{st}: {', '.join(by_status[st])}" for st in ordered_keys]
+    return '\n'.join(lines)
+
+
 def _auto_fit_columns(ws, min_width=10, max_width=65, padding=4):
     for col in ws.columns:
         col_idx = col[0].column
@@ -316,20 +331,25 @@ def build_report(events, month, year, output, input_path, issues=None, all_staff
     statuses = ['SAKIT', 'CUTI', 'CUTI HAID', 'TRAINING', 'KULIAH', 'ASMIOTA']
     wb = Workbook()
 
-    navy = '1E293B'
-    slate_sub = 'F8FAFC'
-    stripe = 'F1F5F9'
-    total_fill = 'E2E8F0'
+    # Palet warna profesional (Slate Navy + Soft Accent Badges)
+    navy = '0F172A'
+    header_bg = '1E293B'
+    sub_bg = 'F8FAFC'
+    stripe_bg = 'F8FAFC'
+    total_bg = 'E2E8F0'
     white = 'FFFFFF'
-    border_color = 'CBD5E1'
+    muted_text = '94A3B8'
+    body_text = '0F172A'
+    sub_text = '475569'
+    border_hex = 'CBD5E1'
 
-    thin_side = Side(style='thin', color=border_color)
-    med_navy = Side(style='medium', color=navy)
-    double_bottom = Side(style='double', color=navy)
+    thin_side = Side(style='thin', color=border_hex)
+    med_side = Side(style='medium', color=header_bg)
+    double_side = Side(style='double', color=navy)
 
     grid_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
-    header_border = Border(left=thin_side, right=thin_side, top=med_navy, bottom=med_navy)
-    total_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=double_bottom)
+    header_border = Border(left=thin_side, right=thin_side, top=med_side, bottom=med_side)
+    total_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=double_side)
 
     status_fills = {
         'SAKIT': PatternFill('solid', fgColor='FEE2E2'),
@@ -338,6 +358,14 @@ def build_report(events, month, year, output, input_path, issues=None, all_staff
         'TRAINING': PatternFill('solid', fgColor='FEF3C7'),
         'KULIAH': PatternFill('solid', fgColor='E0E7FF'),
         'ASMIOTA': PatternFill('solid', fgColor='DCFCE7'),
+    }
+    status_fonts = {
+        'SAKIT': Font(name='Calibri', size=11, bold=True, color='991B1B'),
+        'CUTI': Font(name='Calibri', size=11, bold=True, color='1E40AF'),
+        'CUTI HAID': Font(name='Calibri', size=11, bold=True, color='9D174D'),
+        'TRAINING': Font(name='Calibri', size=11, bold=True, color='92400E'),
+        'KULIAH': Font(name='Calibri', size=11, bold=True, color='3730A3'),
+        'ASMIOTA': Font(name='Calibri', size=11, bold=True, color='166534'),
     }
 
     # =========================================================
@@ -351,27 +379,29 @@ def build_report(events, month, year, output, input_path, issues=None, all_staff
     ws['A1'].font = Font(name='Calibri', size=15, bold=True, color=white)
     ws['A1'].fill = PatternFill('solid', fgColor=navy)
     ws['A1'].alignment = Alignment(horizontal='center', vertical='center')
-    ws.row_dimensions[1].height = 32
+    ws.row_dimensions[1].height = 34
 
     ws.merge_cells('A2:J2')
     ws['A2'] = (
-        f"Sumber: {Path(input_path).name}  |  "
-        f"Kejadian unik: {len(events)}  |  "
-        f"Duplikat diabaikan: {len(duplicates)}  |  "
-        f"Konflik status: {len(conflicts)}"
+        f"Sumber: {Path(input_path).name}   •   "
+        f"Kejadian Unik: {len(events)}   •   "
+        f"Duplikat Diabaikan: {len(duplicates)}   •   "
+        f"Konflik Status: {len(conflicts)}"
     )
-    ws['A2'].font = Font(name='Calibri', size=10, italic=True, color='334155')
-    ws['A2'].fill = PatternFill('solid', fgColor=slate_sub)
-    ws['A2'].alignment = Alignment(horizontal='left', vertical='center', wrap_text=True)
+    ws['A2'].font = Font(name='Calibri', size=10, italic=True, color=sub_text)
+    ws['A2'].fill = PatternFill('solid', fgColor=sub_bg)
+    ws['A2'].alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    for c in range(1, 11):
+        ws.cell(2, c).border = Border(left=thin_side, right=thin_side, bottom=thin_side)
     ws.row_dimensions[2].height = 22
     ws.row_dimensions[3].height = 10
 
     headers = ['No', 'Nama Personel'] + statuses + ['Total', 'Rincian Tanggal']
-    ws.row_dimensions[4].height = 26
+    ws.row_dimensions[4].height = 28
     for c, h in enumerate(headers, 1):
         cell = ws.cell(4, c, h)
         cell.font = Font(name='Calibri', size=11, bold=True, color=white)
-        cell.fill = PatternFill('solid', fgColor=navy)
+        cell.fill = PatternFill('solid', fgColor=header_bg)
         cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
         cell.border = header_border
 
@@ -382,58 +412,66 @@ def build_report(events, month, year, output, input_path, issues=None, all_staff
 
     for idx, name in enumerate(names, 1):
         r = 4 + idx
-        row_fill = PatternFill('solid', fgColor=stripe) if idx % 2 == 0 else PatternFill('solid', fgColor=white)
+        base_fill = PatternFill('solid', fgColor=stripe_bg) if idx % 2 == 0 else PatternFill('solid', fgColor=white)
 
         c_no = ws.cell(r, 1, idx)
+        c_no.font = Font(name='Calibri', size=10, color=sub_text)
         c_no.alignment = Alignment(horizontal='center', vertical='top')
         c_no.number_format = '0'
+        c_no.fill = base_fill
+        c_no.border = grid_border
 
         c_name = ws.cell(r, 2, name)
+        c_name.font = Font(name='Calibri', size=11, bold=True, color=body_text)
         c_name.alignment = Alignment(horizontal='left', vertical='top', wrap_text=True)
-        c_name.font = Font(name='Calibri', size=11, bold=True, color='0F172A')
+        c_name.fill = base_fill
+        c_name.border = grid_border
 
         for j, st in enumerate(statuses, 3):
             val_cnt = counts[name][st]
             c_st = ws.cell(r, j, val_cnt)
             c_st.alignment = Alignment(horizontal='center', vertical='top')
-            c_st.number_format = '#,##0;-#,##0;"-"'
-            if val_cnt > 0 and st in status_fills:
-                c_st.fill = status_fills[st]
-                c_st.font = Font(name='Calibri', size=11, bold=True, color='0F172A')
+            c_st.number_format = '#,##0;-#,##0;0'
+            c_st.border = grid_border
+            if val_cnt > 0:
+                c_st.fill = status_fills.get(st, base_fill)
+                c_st.font = status_fonts.get(st, Font(name='Calibri', size=11, bold=True, color=body_text))
+            else:
+                c_st.fill = base_fill
+                c_st.font = Font(name='Calibri', size=10, color=muted_text)
 
         total_col = 3 + len(statuses)
         c_tot = ws.cell(r, total_col, f'=SUM(C{r}:H{r})')
+        c_tot.font = Font(name='Calibri', size=11, bold=True, color=navy)
         c_tot.alignment = Alignment(horizontal='center', vertical='top')
         c_tot.number_format = '#,##0'
-        c_tot.font = Font(name='Calibri', size=11, bold=True, color='0F172A')
+        c_tot.fill = PatternFill('solid', fgColor='F1F5F9')
+        c_tot.border = grid_border
 
-        ds = sorted(details[name], key=lambda x: (x['tanggal'], x['status']))
-        detail_text = '; '.join(f"{e['status']} ({e['tanggal'].strftime('%d-%m-%Y')})" for e in ds)
-        c_det = ws.cell(r, total_col + 1, detail_text if detail_text else '-')
+        detail_text = _format_detail_lines(details[name], statuses)
+        c_det = ws.cell(r, total_col + 1, detail_text)
+        c_det.font = Font(name='Calibri', size=10, color=muted_text if detail_text == '-' else body_text)
         c_det.alignment = Alignment(horizontal='left', vertical='top', wrap_text=True)
+        c_det.fill = base_fill
+        c_det.border = grid_border
 
-        for c in range(1, len(headers) + 1):
-            cell = ws.cell(r, c)
-            if cell.font == Font():
-                cell.font = Font(name='Calibri', size=11, color='1E293B')
-            if c not in range(3, 3 + len(statuses)) or counts[name][statuses[c - 3]] == 0:
-                cell.fill = row_fill
-            cell.border = grid_border
-
-        est_lines = max(1, (len(detail_text) // 75) + detail_text.count(';') // 4 + 1)
-        ws.row_dimensions[r].height = max(22, est_lines * 16 + 4)
+        line_count = detail_text.count('\n') + 1 if detail_text != '-' else 1
+        ws.row_dimensions[r].height = max(22, line_count * 16 + 6)
 
     last_data_row = 4 + len(names)
     if names:
         tot_row = last_data_row + 1
-        ws.row_dimensions[tot_row].height = 24
-        ws.cell(tot_row, 1, '').border = total_border
+        ws.row_dimensions[tot_row].height = 25
+
+        c_tot_no = ws.cell(tot_row, 1, '')
+        c_tot_no.fill = PatternFill('solid', fgColor=total_bg)
+        c_tot_no.border = total_border
+
         c_lbl = ws.cell(tot_row, 2, 'TOTAL')
         c_lbl.font = Font(name='Calibri', size=11, bold=True, color=navy)
         c_lbl.alignment = Alignment(horizontal='left', vertical='center')
+        c_lbl.fill = PatternFill('solid', fgColor=total_bg)
         c_lbl.border = total_border
-        c_lbl.fill = PatternFill('solid', fgColor=total_fill)
-        ws.cell(tot_row, 1).fill = PatternFill('solid', fgColor=total_fill)
 
         for j in range(3, 3 + len(statuses) + 1):
             col_ltr = get_column_letter(j)
@@ -441,49 +479,39 @@ def build_report(events, month, year, output, input_path, issues=None, all_staff
             c_sum.font = Font(name='Calibri', size=11, bold=True, color=navy)
             c_sum.alignment = Alignment(horizontal='center', vertical='center')
             c_sum.number_format = '#,##0'
-            c_sum.fill = PatternFill('solid', fgColor=total_fill)
+            c_sum.fill = PatternFill('solid', fgColor=total_bg)
             c_sum.border = total_border
 
-        c_tot_note = ws.cell(tot_row, len(headers), f'Total personel: {len(names)}')
-        c_tot_note.font = Font(name='Calibri', size=10, italic=True, color='334155')
+        c_tot_note = ws.cell(tot_row, len(headers), f'Total Personel: {len(names)}')
+        c_tot_note.font = Font(name='Calibri', size=10, bold=True, color=sub_text)
         c_tot_note.alignment = Alignment(horizontal='left', vertical='center')
-        c_tot_note.fill = PatternFill('solid', fgColor=total_fill)
+        c_tot_note.fill = PatternFill('solid', fgColor=total_bg)
         c_tot_note.border = total_border
 
-        ref = f'A4:{get_column_letter(len(headers))}{last_data_row}'
-        tab = Table(displayName='TabelRekap', ref=ref)
-        tab.tableStyleInfo = TableStyleInfo(
-            name='TableStyleMedium2',
-            showFirstColumn=False,
-            showLastColumn=False,
-            showRowStripes=False,
-            showColumnStripes=False,
-        )
-        ws.add_table(tab)
-        ws.auto_filter.ref = ref
+        ws.auto_filter.ref = f'A4:{get_column_letter(len(headers))}{last_data_row}'
 
     ws.freeze_panes = 'C5'
-    _auto_fit_columns(ws, min_width=10, max_width=78, padding=4)
+    _auto_fit_columns(ws, min_width=10, max_width=64, padding=4)
     ws.column_dimensions['A'].width = 6
-    ws.column_dimensions['B'].width = max(ws.column_dimensions['B'].width or 24, 24)
-    ws.column_dimensions['J'].width = max(ws.column_dimensions['J'].width or 45, 48)
+    ws.column_dimensions['B'].width = max(ws.column_dimensions['B'].width or 22, 22)
+    ws.column_dimensions['J'].width = max(ws.column_dimensions['J'].width or 42, 42)
 
     # =========================================================
     # SHEET 2: Log Kejadian
     # =========================================================
     log = wb.create_sheet('Log Kejadian')
     lh = ['Tanggal', 'Hari', 'Nama Personel', 'Status', 'Nilai Asli', 'Sheet Sumber', 'Baris', 'File Sumber']
-    log.row_dimensions[1].height = 25
+    log.row_dimensions[1].height = 28
     for c, h in enumerate(lh, 1):
         cell = log.cell(1, c, h)
         cell.font = Font(name='Calibri', size=11, bold=True, color=white)
-        cell.fill = PatternFill('solid', fgColor=navy)
+        cell.fill = PatternFill('solid', fgColor=header_bg)
         cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
         cell.border = header_border
 
     sorted_events = sorted(events, key=lambda x: (x['tanggal'], x['nama'].casefold(), x['status']))
     for i, e in enumerate(sorted_events, 2):
-        log.row_dimensions[i].height = 20
+        log.row_dimensions[i].height = 21
         vals = [
             e['tanggal'],
             WEEKDAYS[e['tanggal'].weekday()],
@@ -494,15 +522,15 @@ def build_report(events, month, year, output, input_path, issues=None, all_staff
             e['baris'],
             e['file'],
         ]
-        row_fill = PatternFill('solid', fgColor=stripe) if i % 2 == 0 else PatternFill('solid', fgColor=white)
+        row_fill = PatternFill('solid', fgColor=stripe_bg) if i % 2 == 0 else PatternFill('solid', fgColor=white)
         for c, v in enumerate(vals, 1):
             cell = log.cell(i, c, v)
-            cell.font = Font(name='Calibri', size=11, color='1E293B')
+            cell.font = Font(name='Calibri', size=11, color=body_text)
             cell.fill = row_fill
             cell.border = grid_border
             if c == 1:
-                cell.number_format = 'dd mmmm yyyy'
-                cell.alignment = Alignment(horizontal='left', vertical='center')
+                cell.number_format = 'dd-mm-yyyy'
+                cell.alignment = Alignment(horizontal='center', vertical='center')
             elif c in (2, 4, 7):
                 cell.alignment = Alignment(horizontal='center', vertical='center')
             else:
@@ -511,78 +539,76 @@ def build_report(events, month, year, output, input_path, issues=None, all_staff
         if e['status'] in status_fills:
             st_cell = log.cell(i, 4)
             st_cell.fill = status_fills[e['status']]
-            st_cell.font = Font(name='Calibri', size=11, bold=True, color='0F172A')
+            st_cell.font = status_fonts[e['status']]
 
     if sorted_events:
-        tab_log = Table(displayName='TabelLog', ref=f'A1:H{len(sorted_events) + 1}')
-        tab_log.tableStyleInfo = TableStyleInfo(
-            name='TableStyleMedium2',
-            showFirstColumn=False,
-            showLastColumn=False,
-            showRowStripes=False,
-            showColumnStripes=False,
-        )
-        log.add_table(tab_log)
+        log.auto_filter.ref = f'A1:H{len(sorted_events) + 1}'
 
     log.freeze_panes = 'A2'
     _auto_fit_columns(log, min_width=10, max_width=45, padding=4)
-    log.column_dimensions['A'].width = max(log.column_dimensions['A'].width or 18, 20)
+    log.column_dimensions['A'].width = max(log.column_dimensions['A'].width or 15, 15)
+    log.column_dimensions['B'].width = max(log.column_dimensions['B'].width or 12, 12)
 
     # =========================================================
     # SHEET 3: Validasi
     # =========================================================
     qc = wb.create_sheet('Validasi')
-    qc.row_dimensions[1].height = 25
+    qc.row_dimensions[1].height = 28
     qc_headers = ['Jenis Pemeriksaan', 'Jumlah', 'Keterangan']
     for c, h in enumerate(qc_headers, 1):
         cell = qc.cell(1, c, h)
         cell.font = Font(name='Calibri', size=11, bold=True, color=white)
-        cell.fill = PatternFill('solid', fgColor=navy)
+        cell.fill = PatternFill('solid', fgColor=header_bg)
         cell.alignment = Alignment(horizontal='center', vertical='center')
         cell.border = header_border
 
     summary_rows = [
-        ('Kejadian unik', len(events), 'Setelah deduplikasi tanggal-personel-status'),
+        ('Kejadian Unik', len(events), 'Setelah deduplikasi tanggal-personel-status'),
         ('Duplikat', len(duplicates), 'Kejadian yang sama ditemukan lebih dari sekali'),
-        ('Konflik status', len(conflicts), 'Personel memiliki lebih dari satu status pada tanggal yang sama'),
+        ('Konflik Status', len(conflicts), 'Personel memiliki lebih dari satu status pada tanggal yang sama'),
     ]
     for idx_q, (label_q, cnt_q, desc_q) in enumerate(summary_rows, 2):
-        qc.row_dimensions[idx_q].height = 20
+        qc.row_dimensions[idx_q].height = 21
+        row_fill = PatternFill('solid', fgColor=stripe_bg) if idx_q % 2 == 0 else PatternFill('solid', fgColor=white)
         c1 = qc.cell(idx_q, 1, label_q)
         c2 = qc.cell(idx_q, 2, cnt_q)
         c3 = qc.cell(idx_q, 3, desc_q)
-        c1.font = Font(name='Calibri', size=11, bold=True, color='0F172A')
-        c2.font = Font(name='Calibri', size=11, bold=True, color='0F172A')
-        c3.font = Font(name='Calibri', size=11, color='1E293B')
+        c1.font = Font(name='Calibri', size=11, bold=True, color=body_text)
+        c2.font = Font(name='Calibri', size=11, bold=True, color=navy)
+        c3.font = Font(name='Calibri', size=11, color=body_text)
         c1.alignment = Alignment(horizontal='left', vertical='center')
         c2.alignment = Alignment(horizontal='center', vertical='center')
+        c2.number_format = '#,##0'
         c3.alignment = Alignment(horizontal='left', vertical='center')
         for cc in (c1, c2, c3):
+            cc.fill = row_fill
             cc.border = grid_border
 
+    qc.row_dimensions[5].height = 10
+
     rr = 6
-    qc.row_dimensions[rr].height = 24
+    qc.row_dimensions[rr].height = 25
     qc.merge_cells(start_row=rr, start_column=1, end_row=rr, end_column=3)
     c_conf_hdr = qc.cell(rr, 1, 'Detail Konflik Status')
     c_conf_hdr.font = Font(name='Calibri', size=11, bold=True, color=white)
-    c_conf_hdr.fill = PatternFill('solid', fgColor=navy)
+    c_conf_hdr.fill = PatternFill('solid', fgColor=header_bg)
     c_conf_hdr.alignment = Alignment(horizontal='left', vertical='center')
     for cc in range(1, 4):
         qc.cell(rr, cc).border = header_border
 
     rr += 1
-    qc.row_dimensions[rr].height = 22
-    for idx_sh, sh_title in enumerate(['Tanggal', 'Nama', 'Status terdeteksi'], 1):
+    qc.row_dimensions[rr].height = 23
+    for idx_sh, sh_title in enumerate(['Tanggal', 'Nama', 'Status Terdeteksi'], 1):
         sh_cell = qc.cell(rr, idx_sh, sh_title)
-        sh_cell.font = Font(name='Calibri', size=11, bold=True, color='0F172A')
-        sh_cell.fill = PatternFill('solid', fgColor=total_fill)
+        sh_cell.font = Font(name='Calibri', size=11, bold=True, color=navy)
+        sh_cell.fill = PatternFill('solid', fgColor=total_bg)
         sh_cell.alignment = Alignment(horizontal='center' if idx_sh == 1 else 'left', vertical='center')
         sh_cell.border = grid_border
 
     r = rr + 1
     if conflicts:
         for group in conflicts:
-            qc.row_dimensions[r].height = 20
+            qc.row_dimensions[r].height = 21
             cd = qc.cell(r, 1, group[0]['tanggal'])
             cd.number_format = 'dd-mm-yyyy'
             cd.alignment = Alignment(horizontal='center', vertical='center')
@@ -591,40 +617,45 @@ def build_report(events, month, year, output, input_path, issues=None, all_staff
             cs = qc.cell(r, 3, ', '.join(x['status'] for x in group))
             cs.alignment = Alignment(horizontal='left', vertical='center')
             for cc in (cd, cn, cs):
-                cc.font = Font(name='Calibri', size=11, color='1E293B')
+                cc.font = Font(name='Calibri', size=11, color=body_text)
+                cc.fill = PatternFill('solid', fgColor=white)
                 cc.border = grid_border
             r += 1
     else:
-        qc.row_dimensions[r].height = 20
+        qc.row_dimensions[r].height = 21
         qc.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
         c_none = qc.cell(r, 1, 'Tidak ada konflik status.')
-        c_none.font = Font(name='Calibri', size=10, italic=True, color='475569')
+        c_none.font = Font(name='Calibri', size=10, italic=True, color=sub_text)
         c_none.alignment = Alignment(horizontal='left', vertical='center')
         for cc in range(1, 4):
+            qc.cell(r, cc).fill = PatternFill('solid', fgColor=white)
             qc.cell(r, cc).border = grid_border
         r += 1
 
     if issues:
         r += 1
-        qc.row_dimensions[r].height = 24
+        qc.row_dimensions[r].height = 10
+        r += 1
+        qc.row_dimensions[r].height = 25
         qc.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
         c_iss_hdr = qc.cell(r, 1, 'Tanggal yang Perlu Diperiksa')
         c_iss_hdr.font = Font(name='Calibri', size=11, bold=True, color=white)
-        c_iss_hdr.fill = PatternFill('solid', fgColor=navy)
+        c_iss_hdr.fill = PatternFill('solid', fgColor=header_bg)
         c_iss_hdr.alignment = Alignment(horizontal='left', vertical='center')
         for cc in range(1, 4):
             qc.cell(r, cc).border = header_border
         for msg in issues:
             r += 1
-            qc.row_dimensions[r].height = 20
+            qc.row_dimensions[r].height = 21
             qc.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
             c_msg = qc.cell(r, 1, msg)
-            c_msg.font = Font(name='Calibri', size=11, color='1E293B')
+            c_msg.font = Font(name='Calibri', size=11, color=body_text)
             c_msg.alignment = Alignment(horizontal='left', vertical='center', wrap_text=True)
             for cc in range(1, 4):
+                qc.cell(r, cc).fill = PatternFill('solid', fgColor=white)
                 qc.cell(r, cc).border = grid_border
 
-    _auto_fit_columns(qc, min_width=16, max_width=75, padding=4)
+    _auto_fit_columns(qc, min_width=16, max_width=72, padding=4)
 
     for sh in wb.worksheets:
         sh.sheet_view.showGridLines = True
