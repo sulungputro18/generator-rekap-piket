@@ -19,7 +19,6 @@ from pathlib import Path
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
-from openpyxl.worksheet.table import Table, TableStyleInfo
 
 MONTHS = {
     'januari': 1, 'jan': 1,
@@ -285,6 +284,17 @@ def _format_detail_lines(person_events, statuses):
     return '\n'.join(lines)
 
 
+def _format_plan_value(val):
+    """Merapikan nilai rencana cuti (mis. '9,10' -> '9, 10') agar konsisten."""
+    if val is None or str(val).strip() == '':
+        return '-'
+    s = str(val).strip()
+    if ',' in s:
+        parts = [p.strip() for p in s.split(',') if p.strip()]
+        return ', '.join(parts) if parts else '-'
+    return s
+
+
 def _auto_fit_columns(ws, min_width=10, max_width=65, padding=4):
     for col in ws.columns:
         col_idx = col[0].column
@@ -303,6 +313,134 @@ def _auto_fit_columns(ws, min_width=10, max_width=65, padding=4):
                 if len(line) > max_len:
                     max_len = len(line)
         ws.column_dimensions[col_letter].width = max(min_width, min(max_width, max_len + padding))
+
+
+def build_cuti_plan_sheet(wb, month, year, rows_data, notes=None):
+    """Helper opsional untuk membangun sheet 'Rencana Cuti' yang rapi dan terpisah dari catatan."""
+    navy = '0F172A'
+    header_bg = '1E293B'
+    sub_bg = 'F8FAFC'
+    stripe_bg = 'F8FAFC'
+    white = 'FFFFFF'
+    muted_text = '94A3B8'
+    body_text = '0F172A'
+    sub_text = '475569'
+    border_hex = 'CBD5E1'
+
+    thin_side = Side(style='thin', color=border_hex)
+    med_side = Side(style='medium', color=header_bg)
+    grid_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+    header_border = Border(left=thin_side, right=thin_side, top=med_side, bottom=med_side)
+
+    if 'Rencana Cuti' in wb.sheetnames:
+        del wb['Rencana Cuti']
+    ws = wb.create_sheet('Rencana Cuti')
+
+    ws.merge_cells('A1:F1')
+    ws['A1'] = f'RENCANA CUTI — {MONTH_NAME[month].upper()} {year}'
+    ws['A1'].font = Font(name='Calibri', size=15, bold=True, color=white)
+    ws['A1'].fill = PatternFill('solid', fgColor=navy)
+    ws['A1'].alignment = Alignment(horizontal='center', vertical='center')
+    ws.row_dimensions[1].height = 34
+
+    ws.merge_cells('A2:F2')
+    ws['A2'] = 'Catatan: isi kolom rencana disalin dari file skema cuti; tidak otomatis dihitung sebagai cuti yang sudah diambil.'
+    ws['A2'].font = Font(name='Calibri', size=10, italic=True, color=sub_text)
+    ws['A2'].fill = PatternFill('solid', fgColor=sub_bg)
+    ws['A2'].alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    for c in range(1, 7):
+        ws.cell(2, c).border = Border(left=thin_side, right=thin_side, bottom=thin_side)
+    ws.row_dimensions[2].height = 22
+    ws.row_dimensions[3].height = 10
+
+    headers = ['Nama', 'Profesi', 'Total Cuti', 'Sisa Cuti', 'Bulan', 'Rencana pada File Sumber']
+    ws.row_dimensions[4].height = 28
+    for c, h in enumerate(headers, 1):
+        cell = ws.cell(4, c, h)
+        cell.font = Font(name='Calibri', size=11, bold=True, color=white)
+        cell.fill = PatternFill('solid', fgColor=header_bg)
+        cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        cell.border = header_border
+
+    for idx, item in enumerate(rows_data or [], 1):
+        r = 4 + idx
+        ws.row_dimensions[r].height = 21
+        row_fill = PatternFill('solid', fgColor=stripe_bg) if idx % 2 == 0 else PatternFill('solid', fgColor=white)
+
+        nama = str(item.get('nama') or '').strip()
+        profesi = str(item.get('profesi') or '-').strip() or '-'
+        tot_cuti = item.get('total_cuti')
+        sisa_cuti = item.get('sisa_cuti')
+        bulan_lbl = str(item.get('bulan') or MONTH_NAME[month].upper()).strip()
+        rencana_str = _format_plan_value(item.get('rencana'))
+
+        c1 = ws.cell(r, 1, nama)
+        c1.font = Font(name='Calibri', size=11, bold=True, color=body_text)
+        c1.alignment = Alignment(horizontal='left', vertical='center')
+
+        c2 = ws.cell(r, 2, profesi)
+        c2.font = Font(name='Calibri', size=11, color=body_text)
+        c2.alignment = Alignment(horizontal='center', vertical='center')
+
+        c3 = ws.cell(r, 3, tot_cuti if tot_cuti is not None and tot_cuti != '' else '-')
+        c3.font = Font(name='Calibri', size=11, color=muted_text if c3.value == '-' else body_text)
+        c3.alignment = Alignment(horizontal='center', vertical='center')
+        if isinstance(c3.value, (int, float)):
+            c3.number_format = '0'
+
+        c4 = ws.cell(r, 4, sisa_cuti if sisa_cuti is not None and sisa_cuti != '' else '-')
+        c4.font = Font(name='Calibri', size=11, bold=True, color=muted_text if c4.value == '-' else navy)
+        c4.alignment = Alignment(horizontal='center', vertical='center')
+        if isinstance(c4.value, (int, float)):
+            c4.number_format = '0'
+
+        c5 = ws.cell(r, 5, bulan_lbl)
+        c5.font = Font(name='Calibri', size=11, color=body_text)
+        c5.alignment = Alignment(horizontal='center', vertical='center')
+
+        c6 = ws.cell(r, 6, rencana_str)
+        c6.font = Font(name='Calibri', size=11, color=muted_text if rencana_str == '-' else body_text)
+        c6.alignment = Alignment(horizontal='center', vertical='center')
+
+        for cc in (c1, c2, c3, c4, c5, c6):
+            cc.fill = row_fill
+            cc.border = grid_border
+
+    clean_notes = [str(n).strip() for n in (notes or []) if str(n).strip()]
+    if clean_notes:
+        nr = 4 + len(rows_data or []) + 1
+        ws.row_dimensions[nr].height = 10
+        nr += 1
+        ws.row_dimensions[nr].height = 24
+        ws.merge_cells(start_row=nr, start_column=1, end_row=nr, end_column=6)
+        nh = ws.cell(nr, 1, 'Catatan Tambahan')
+        nh.font = Font(name='Calibri', size=11, bold=True, color=white)
+        nh.fill = PatternFill('solid', fgColor=header_bg)
+        nh.alignment = Alignment(horizontal='left', vertical='center')
+        for cc in range(1, 7):
+            ws.cell(nr, cc).border = header_border
+
+        for note_line in clean_notes:
+            nr += 1
+            ws.row_dimensions[nr].height = 20
+            ws.merge_cells(start_row=nr, start_column=1, end_row=nr, end_column=6)
+            nc = ws.cell(nr, 1, note_line)
+            nc.font = Font(name='Calibri', size=10, italic=True, color=sub_text)
+            nc.alignment = Alignment(horizontal='left', vertical='center', wrap_text=True)
+            for cc in range(1, 7):
+                ws.cell(nr, cc).fill = PatternFill('solid', fgColor=sub_bg)
+                ws.cell(nr, cc).border = grid_border
+
+    ws.freeze_panes = 'A5'
+    _auto_fit_columns(ws, min_width=12, max_width=40, padding=4)
+    ws.column_dimensions['A'].width = max(ws.column_dimensions['A'].width or 20, 20)
+    ws.column_dimensions['F'].width = max(ws.column_dimensions['F'].width or 24, 24)
+    ws.sheet_view.showGridLines = True
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.page_setup.orientation = 'landscape'
+    return ws
 
 
 def build_report(events, month, year, output, input_path, issues=None, all_staff=None, include_weekends=True):
@@ -331,7 +469,6 @@ def build_report(events, month, year, output, input_path, issues=None, all_staff
     statuses = ['SAKIT', 'CUTI', 'CUTI HAID', 'TRAINING', 'KULIAH', 'ASMIOTA']
     wb = Workbook()
 
-    # Palet warna profesional (Slate Navy + Soft Accent Badges)
     navy = '0F172A'
     header_bg = '1E293B'
     sub_bg = 'F8FAFC'
