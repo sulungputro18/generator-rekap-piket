@@ -1,1 +1,6 @@
-
+__pycache__/
+*.py[cod]
+.streamlit/secrets.toml
+*.xlsx
+*.xls
+.DS_Store
